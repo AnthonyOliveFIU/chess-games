@@ -1,95 +1,97 @@
-"""Build a static GitHub Pages site of my recent Chess.com games, reviewed by Stockfish.
+"""Fetch my recent Chess.com games, review new ones with Stockfish, and write JSON for the site.
 
-Run from the analysis tool's env so `server` and python-chess import:
-    uv run --directory C:/Users/antho/tools/tintins-chess-analysis python C:/Users/antho/tools/chess-site/build.py Anthony_Ven 10
+Only games without a data/games/<id>.json file are analyzed, so reruns are cheap.
+The static pages (index.html, game.html, assets/) read the JSON in the browser.
+
+Local run (TOOL_DIR defaults to the local tintins-chess-analysis checkout):
+    uv run --directory C:/Users/antho/tools/tintins-chess-analysis python C:/Users/antho/tools/chess-site/build.py Anthony_Ven 20
 """
-import html
-import io
+import glob
+import json
 import os
 import sys
 
-import chess
-import chess.pgn
-import chess.svg
+TOOL_DIR = os.environ.get("TOOL_DIR", "C:/Users/antho/tools/tintins-chess-analysis")
+sys.path.insert(0, TOOL_DIR)
 
-sys.path.insert(0, "C:/Users/antho/tools/tintins-chess-analysis")
+import chess  # noqa: E402
+import chess.svg  # noqa: E402
 from server.core import chesscom, engine  # noqa: E402
 from server.core.game_analysis import analyze_game  # noqa: E402
 
 OUT = os.path.dirname(os.path.abspath(__file__))
-CSS = """
-body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:0 auto;padding:24px;background:#f6f4ef;color:#222}
-a{color:#2b6a3d}h1{margin-bottom:4px}.sub{color:#666;margin-top:0}
-table{border-collapse:collapse;width:100%;background:#fff}td,th{padding:8px 10px;border-bottom:1px solid #e4e0d8;text-align:left}
-th{background:#ece8df}.win{color:#2b6a3d;font-weight:600}.loss{color:#a33;font-weight:600}
-.m{display:flex;gap:20px;background:#fff;padding:16px;margin:16px 0;border-radius:8px;flex-wrap:wrap}
-.m svg{width:320px;height:320px;flex:none}.tag{display:inline-block;padding:2px 8px;border-radius:10px;color:#fff;font-size:13px}
-.blunder{background:#c0392b}.mistake{background:#e67e22}.inaccuracy{background:#c9a227}
-.moves{background:#fff;padding:16px;border-radius:8px;font-family:ui-monospace,monospace}
-"""
+GAMES_DIR = os.path.join(OUT, "data", "games")
+PIECES_DIR = os.path.join(OUT, "assets", "pieces")
+NODE_KEYS = ("node", "fen", "win_white", "mate_white", "ply", "move_san", "move_uci", "best_uci",
+             "best_san", "classification", "win_drop", "comment", "best_line", "move_number",
+             "color")
 
 
-def page(title, body):
-    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-            f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{html.escape(title)}</title><style>{CSS}</style></head><body>{body}</body></html>")
+def write_pieces():
+    """Piece SVGs (cburnett set, as shipped with python-chess) for the board renderer."""
+    os.makedirs(PIECES_DIR, exist_ok=True)
+    for color in (chess.WHITE, chess.BLACK):
+        for pt in chess.PIECE_TYPES:
+            p = chess.Piece(pt, color)
+            path = os.path.join(PIECES_DIR, ("w" if color else "b") + p.symbol().upper() + ".svg")
+            if not os.path.exists(path):
+                svg = chess.svg.piece(p, size=45)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(svg)
 
 
-def outcome(result, side):
-    if result == "1/2-1/2":
-        return "Draw", ""
-    won = (result == "1-0") == (side == "white")
-    return ("Win", "win") if won else ("Loss", "loss")
-
-
-def mistake_html(m, flip):
-    board = chess.Board(m.fen_before)
-    played = chess.Move.from_uci(m.move_uci)
-    arrows = [chess.svg.Arrow(played.from_square, played.to_square, color="#c0392b")]
-    if m.best_move_san:
-        best = board.parse_san(m.best_move_san)
-        arrows.append(chess.svg.Arrow(best.from_square, best.to_square, color="#2b6a3d"))
-    svg = chess.svg.board(board, arrows=arrows, flipped=flip, size=320)
-    dots = "." if m.color == "white" else "..."
-    return (f"<div class='m'>{svg}<div><h3>{m.move_number}{dots} {html.escape(m.move_san)} "
-            f"<span class='tag {m.classification}'>{m.classification}</span></h3>"
-            f"<p>Better: <b>{html.escape(m.best_move_san or '?')}</b> (green arrow). "
-            f"You played the red arrow.</p><p>{html.escape(m.comment or '')}</p></div></div>")
+def review(g, me):
+    """Analyze both sides; merge per-move classifications and comments into one timeline."""
+    sides = {s: analyze_game(g.pgn, player=s) for s in ("white", "black")}
+    timeline = sides[me].timeline
+    for s in sides.values():
+        by_ply = {m.ply: m for m in s.all_moves}
+        for node in timeline:
+            m = by_ply.get(node.get("ply"))
+            if m:
+                node["classification"] = m.classification
+                node["win_drop"] = round(m.win_swing, 1)
+                node["comment"] = m.comment or ""
+                node["best_line"] = m.best_line_san[:6]
+    w = sides["white"]
+    return {
+        "id": g.game_id, "url": g.url, "date": g.date, "end_time": g.end_time,
+        "speed": g.speed, "opening": g.opening, "result": g.result, "me": me,
+        "white": {"name": g.white, "elo": g.white_elo, "accuracy": round(w.accuracy_white, 1)},
+        "black": {"name": g.black, "elo": g.black_elo, "accuracy": round(w.accuracy_black, 1)},
+        "timeline": [{k: n[k] for k in NODE_KEYS if n.get(k) is not None} for n in timeline],
+    }
 
 
 def main():
     user, count = sys.argv[1], int(sys.argv[2])
-    os.makedirs(os.path.join(OUT, "games"), exist_ok=True)
-    rows = []
-    games = chesscom.fetch_user_games(user, max=count)
-    for i, g in enumerate(games, 1):
-        side = "white" if g.white.lower() == user.lower() else "black"
-        print(f"[{i}/{len(games)}] {g.white} vs {g.black} ({g.date}) as {side}", flush=True)
-        s = analyze_game(g.pgn, player=side)
-        res, cls = outcome(g.result, side)
-        acc = s.accuracy_white if side == "white" else s.accuracy_black
-        opp = g.black if side == "white" else g.white
-        moves = chess.Board().variation_san(
-            chess.pgn.read_game(io.StringIO(g.pgn)).mainline_moves())
-        body = (f"<p><a href='../index.html'>&larr; All games</a></p>"
-                f"<h1>{html.escape(g.white)} vs {html.escape(g.black)}</h1>"
-                f"<p class='sub'>{g.date} &middot; {g.speed} &middot; {html.escape(g.opening or '')} &middot; "
-                f"<span class='{cls}'>{res}</span> as {side} &middot; accuracy {acc:.1f}% &middot; "
-                f"<a href='{html.escape(g.url)}'>view on Chess.com</a></p>"
-                f"<h2>{len(s.mistakes)} flagged moves</h2>"
-                + "".join(mistake_html(m, side == "black") for m in s.mistakes)
-                + f"<h2>Moves</h2><div class='moves'>{html.escape(moves)}</div>")
-        with open(os.path.join(OUT, "games", f"{g.game_id}.html"), "w", encoding="utf-8") as fh:
-            fh.write(page(f"{g.white} vs {g.black}", body))
-        rows.append(f"<tr><td>{g.date}</td><td><a href='games/{g.game_id}.html'>vs {html.escape(opp)}</a></td>"
-                    f"<td>{side}</td><td>{g.speed}</td><td class='{cls}'>{res}</td><td>{acc:.1f}%</td>"
-                    f"<td>{len(s.mistakes)}</td></tr>")
-    body = (f"<h1>{html.escape(user)}'s chess games</h1>"
-            f"<p class='sub'>Last {len(rows)} Chess.com games, reviewed by Stockfish 18.</p>"
-            "<div style='overflow-x:auto'><table><tr><th>Date</th><th>Game</th><th>Color</th><th>Speed</th><th>Result</th>"
-            "<th>Accuracy</th><th>Flagged</th></tr>" + "".join(rows) + "</table></div>")
-    with open(os.path.join(OUT, "index.html"), "w", encoding="utf-8") as fh:
-        fh.write(page(f"{user}'s chess games", body))
+    os.makedirs(GAMES_DIR, exist_ok=True)
+    write_pieces()
+    new = 0
+    for g in chesscom.fetch_user_games(user, max=count):
+        path = os.path.join(GAMES_DIR, f"{g.game_id}.json")
+        if os.path.exists(path):
+            continue
+        me = "white" if g.white.lower() == user.lower() else "black"
+        print(f"analyzing {g.white} vs {g.black} ({g.date})", flush=True)
+        data = review(g, me)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, separators=(",", ":"))
+        new += 1
+    summary = []
+    for path in glob.glob(os.path.join(GAMES_DIR, "*.json")):
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        counts = {}
+        for n in d["timeline"]:
+            if n.get("color") == d["me"] and n.get("classification"):
+                counts[n["classification"]] = counts.get(n["classification"], 0) + 1
+        keep = ("id", "url", "date", "end_time", "speed", "opening", "result", "me", "white", "black")
+        summary.append({k: d[k] for k in keep} | {"counts": counts})
+    summary.sort(key=lambda d: d["end_time"], reverse=True)
+    with open(os.path.join(OUT, "data", "index.json"), "w", encoding="utf-8") as fh:
+        json.dump({"user": user, "games": summary}, fh, separators=(",", ":"))
+    print(f"{new} new game(s), {len(summary)} total")
 
 
 if __name__ == "__main__":
