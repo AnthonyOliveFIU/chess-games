@@ -13,6 +13,7 @@
 
   const games = data.games;
   document.getElementById("who").textContent = data.user;
+  document.title = `${data.user}'s chess games`;
   document.getElementById("avatar").textContent = data.user[0].toUpperCase();
   const latest = games[0];
   const myElo = latest ? latest[latest.me].elo : null;

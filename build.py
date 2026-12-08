@@ -323,8 +323,14 @@ def main():
     with open(os.path.join(OUT, "data", "book.json"), "w", encoding="utf-8") as fh:
         json.dump({epd: name for epd, (_eco, name) in sorted(book.items())}, fh, separators=(",", ":"))
     new = 0
-    todo = [g for g in chesscom.fetch_user_games(user, max=count)
-            if needs_review(os.path.join(GAMES_DIR, f"{g.game_id}.json"))]
+    fetched = chesscom.fetch_user_games(user, max=count)
+    if os.environ.get("KEEP_ONLY_LATEST") == "1":
+        # Show only the latest `count` games: drop reviews of games that fell out of the window.
+        keep = {f"{g.game_id}.json" for g in fetched}
+        for path in glob.glob(os.path.join(GAMES_DIR, "*.json")):
+            if os.path.basename(path) not in keep:
+                os.remove(path)
+    todo = [g for g in fetched if needs_review(os.path.join(GAMES_DIR, f"{g.game_id}.json"))]
     if todo:
         with chess.engine.SimpleEngine.popen_uci(config.STOCKFISH_PATH) as eng:
             for g in todo:
