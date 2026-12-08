@@ -1,5 +1,5 @@
 # Checks Chess.com for new games every 15 minutes, reviews new ones with Stockfish,
-# commits their JSON, and redeploys the site. Also redeploys on any push to main.
+# commits their JSON, and redeploys the site (every run, so pushes to main always ship).
 name: Update games
 
 on:
@@ -73,7 +73,9 @@ jobs:
 
   deploy:
     needs: update
-    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.update.outputs.changed == 'true')
+    # Deploy on every run: a queued scheduled run can replace a pending push run, so the
+    # scheduled run must also ship any UI change, not only new games.
+    if: always() && needs.update.result != 'failure'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

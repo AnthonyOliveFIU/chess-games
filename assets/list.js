@@ -40,7 +40,7 @@
     const o = outcome(g.result, g.me);
     const opp = g.me === "white" ? g.black : g.white;
     const c = g.counts || {};
-    const errs = ["inaccuracy", "mistake", "blunder"]
+    const errs = BAD
       .map((k) => `<span>${badge(k)}<span class="num">${c[k] || 0}</span></span>`).join("");
     return `<li><a class="game-row" href="game.html?id=${encodeURIComponent(g.id)}">
       <span class="result ${o.key}" role="img" aria-label="${o.label}">${o.short}</span>
