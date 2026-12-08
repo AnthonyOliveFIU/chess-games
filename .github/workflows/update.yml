@@ -20,7 +20,8 @@ concurrency:
 
 env:
   CHESS_USERNAME: Anthony_Ven
-  GAME_COUNT: "20"
+  GAME_COUNT: "30"
+  KEEP_ONLY_LATEST: "1"  # the site shows up to the latest GAME_COUNT games
   # Pinned commit of the analysis engine wrapper, reviewed before use.
   TOOL_REPO: Chess-analysis-mcp/tintins-chess-analysis
   TOOL_SHA: 88b265af8a3c07c10438182feacb2ff96e844d29

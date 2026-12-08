@@ -29,5 +29,5 @@ in the browser (`assets/engine/`, GPL-3, from https://github.com/nmrugg/stockfis
 
 ## Run locally
 
-    uv run --directory C:/Users/antho/tools/tintins-chess-analysis python build.py Anthony_Ven 20
+    uv run --directory C:/Users/antho/tools/tintins-chess-analysis python build.py Anthony_Ven 30
     python -m http.server 8000
