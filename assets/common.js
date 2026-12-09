@@ -1,4 +1,4 @@
-// Shared helpers, Game Rating model, icons, and Web Audio sound engine.
+// Shared helpers, theme manager, Game Rating model, icons, and Web Audio sound engine.
 const ICON = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6L2.5 9.4l6.6-.8z"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -36,6 +36,11 @@ function badge(cls) {
   return c ? `<span class="badge ${cls}" title="${c.label}" role="img" aria-label="${c.label}">${c.glyph}</span>` : "";
 }
 
+function classPill(cls) {
+  const c = CLASS[cls];
+  return c ? `<span class="cls-pill ${cls}">${esc(c.label)} ${badge(cls)}</span>` : "";
+}
+
 function speedBadge(speed) {
   const s = (speed || "rapid").toLowerCase();
   const ico = SPEED_ICON[s] || SPEED_ICON.rapid;
@@ -62,6 +67,12 @@ function fmtDate(d) {
   return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function fmtShortDate(d) {
+  if (!d) return "";
+  const [y, m, day] = d.split(".").map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 // Mirrors build.py's game_rating() so older cached JSONs also display estimated Game Rating.
 function gameRating(g, side) {
   const p = g[side];
@@ -80,6 +91,44 @@ function gameRating(g, side) {
   const clamped = Math.max(100, Math.min(3200, raw));
   return Math.round(clamped / 50) * 50;
 }
+
+// Light/Dark Monochrome Studio theme controller.
+const ThemeManager = {
+  key: "chess_theme",
+  current() {
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  },
+  apply(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(this.key, t); } catch {}
+    this.syncBtn();
+  },
+  toggle() {
+    this.apply(this.current() === "dark" ? "light" : "dark");
+  },
+  syncBtn() {
+    const btn = document.getElementById("theme-toggle");
+    if (!btn) return;
+    const isLight = this.current() === "light";
+    btn.setAttribute("aria-pressed", isLight ? "true" : "false");
+    btn.setAttribute("aria-label", isLight ? "Switch to dark theme" : "Switch to light theme");
+    btn.title = isLight ? "Switch to dark theme" : "Switch to light theme";
+    btn.classList.toggle("is-light", isLight);
+    const lbl = btn.querySelector(".theme-label");
+    if (lbl) lbl.textContent = isLight ? "Light" : "Dark";
+  },
+  init() {
+    const btn = document.getElementById("theme-toggle");
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => this.toggle());
+    }
+    this.syncBtn();
+  },
+};
+
+document.addEventListener("DOMContentLoaded", () => ThemeManager.init());
 
 // Synthesized crisp board sounds via Web Audio API (zero external audio files).
 const SoundFX = {
