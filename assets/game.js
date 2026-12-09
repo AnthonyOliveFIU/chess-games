@@ -14,14 +14,14 @@ try {
   g = await res.json();
   if (!g.nodes) throw new Error("old data");
 } catch (e) {
-  $("review").innerHTML = `<div class="card empty">This game couldn't be loaded. <a href="./">Back to all games</a>.</div>`;
+  $("review").innerHTML = `<div class="card empty">This game couldn't be loaded. <a href="./" class="link-btn">Back to all games</a>.</div>`;
   throw e;
 }
 
 const GN = g.nodes; // GN[k] = position before ply k+1 (with that move's review), GN[N] = final position
 const N = GN.length - 1;
 const SIDE = { white: g.white, black: g.black };
-const GREEN = "#81b64c";
+const ACCENT = "#2f9e66";
 const START_COUNTS = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const PIECE_ORDER = ["q", "r", "b", "n", "p"];
@@ -45,6 +45,14 @@ let autoSpeed = (() => {
   } catch { return 1; }
 })();
 let prevView = { vbase: null, i: N, vi: 0, flipped };
+
+// ---------- topbar user pill ----------
+const mePlayer = SIDE[g.me];
+if (mePlayer) {
+  const navUser = $("nav-user");
+  navUser.innerHTML = `<span class="nav-user-dot" aria-hidden="true">${esc(mePlayer.name[0].toUpperCase())}</span><span>${esc(mePlayer.name)}${mePlayer.elo ? ` (${mePlayer.elo})` : ""}</span>`;
+  navUser.hidden = false;
+}
 
 // ---------- sound toggle ----------
 const soundBtn = $("sound-toggle");
@@ -202,7 +210,7 @@ function capturedFor(fen) {
     }
   }
   const mat = { w: 0, b: 0 };
-  const capBy = { w: [], b: [] }; // pieces captured BY side (opponent pieces missing)
+  const capBy = { w: [], b: [] };
   for (const pt of PIECE_ORDER) {
     const lostB = Math.max(0, START_COUNTS[pt] - onBoard.b[pt]);
     const lostW = Math.max(0, START_COUNTS[pt] - onBoard.w[pt]);
@@ -243,19 +251,31 @@ $("ext").href = g.url;
 $("meta").textContent = `${cap(g.speed)} · ${fmtDate(g.date)}`;
 $("opening-info").innerHTML = `<span class="muted">Opening</span><strong>${esc(g.opening || "Unknown opening")}</strong>`;
 $("accs").innerHTML = `
-  <div class="sb-col">
-    <div class="sb-player">${esc(g.white.name)}</div>
-    <div class="big w num">${g.white.accuracy.toFixed(1)}</div>
-    <div class="sb-rating num" title="Estimated Game Rating"><span class="sb-rlbl">Game Rating</span><b>${wRating}</b></div>
+  <div class="sum-block">
+    <span class="sum-lbl">Accuracy</span>
+    <div class="sum-pair">
+      <div class="sum-side">
+        <span class="sum-name">${esc(g.white.name)}</span>
+        <span class="sum-val num">${g.white.accuracy.toFixed(1)}%</span>
+      </div>
+      <div class="sum-side right">
+        <span class="sum-name">${esc(g.black.name)}</span>
+        <span class="sum-val muted-val num">${g.black.accuracy.toFixed(1)}%</span>
+      </div>
+    </div>
   </div>
-  <div class="sb-mid">
-    <span>Accuracy</span>
-    <span class="sb-vs">vs</span>
-  </div>
-  <div class="sb-col">
-    <div class="sb-player">${esc(g.black.name)}</div>
-    <div class="big b num">${g.black.accuracy.toFixed(1)}</div>
-    <div class="sb-rating num" title="Estimated Game Rating"><span class="sb-rlbl">Game Rating</span><b>${bRating}</b></div>
+  <div class="sum-block">
+    <span class="sum-lbl">Game Rating</span>
+    <div class="sum-pair">
+      <div class="sum-side">
+        <span class="sum-name">${esc(g.white.name)}</span>
+        <span class="sum-val num">${wRating}</span>
+      </div>
+      <div class="sum-side right">
+        <span class="sum-name">${esc(g.black.name)}</span>
+        <span class="sum-val muted-val num">${bRating}</span>
+      </div>
+    </div>
   </div>`;
 
 const counts = { white: {}, black: {} };
@@ -281,7 +301,7 @@ const momentsList = GN.filter((n) => n.color === g.me && [...BAD, "brilliant", "
 $("km-count").textContent = momentsList.length;
 $("moments").innerHTML = momentsList.length ? momentsList.map((n) => `<li><button type="button" data-i="${n.ply}">${badge(n.cls)}
     <span><b>${moveNum(n.n, n.color)} ${esc(n.san)}</b>
-    <span class="muted"> · ${CLASS[n.cls].label}${BAD.includes(n.cls) ? ` · best was ${esc(n.best_san || "?")}` : ""}</span></span></button></li>`).join("")
+    <span class="muted"> · ${CLASS[n.cls].label}${BAD.includes(n.cls) ? ` · best ${esc(n.best_san || "?")}` : ""}</span></span></button></li>`).join("")
   : `<li class="muted empty-moments">No inaccuracies, mistakes, or blunders. Clean game.</li>`;
 $("moments").addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -289,18 +309,38 @@ $("moments").addEventListener("click", (e) => {
 });
 
 const graph = $("graph");
+const graphReadout = $("graph-readout");
 const W = Math.max(N, 1);
 graph.setAttribute("viewBox", `0 0 ${W} 100`);
-graph.innerHTML = `<polygon points="0,100 ${GN.map((n, k) => `${k},${(100 - n.w).toFixed(1)}`).join(" ")} ${N},100" fill="#eceae4"/>
-  <line x1="0" x2="${W}" y1="50" y2="50" stroke="#7c7770" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+graph.innerHTML = `<polygon points="0,100 ${GN.map((n, k) => `${k},${(100 - n.w).toFixed(1)}`).join(" ")} ${N},100" fill="var(--graph-fill)" opacity="0.28"/>
+  <polyline fill="none" stroke="var(--graph-stroke)" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${GN.map((n, k) => `${k},${(100 - n.w).toFixed(1)}`).join(" ")}"/>
+  <line x1="0" x2="${W}" y1="50" y2="50" stroke="var(--graph-mid)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
   ${GN.filter((n) => n.color === g.me && ["mistake", "miss", "blunder"].includes(n.cls)).map((n) =>
-    `<line x1="${n.ply}" x2="${n.ply}" y1="0" y2="100" stroke="var(--c-${n.cls})" stroke-width="2" vector-effect="non-scaling-stroke" opacity=".85"/>`).join("")}
-  <line id="cursor" y1="0" y2="100" stroke="#e5b94c" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+    `<line x1="${n.ply}" x2="${n.ply}" y1="0" y2="100" stroke="var(--c-${n.cls})" stroke-width="1.8" vector-effect="non-scaling-stroke" opacity="0.85"/>`).join("")}
+  <line id="cursor" y1="0" y2="100" stroke="${ACCENT}" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`;
+
+function updateGraphReadout(k) {
+  const idx = Math.max(0, Math.min(N, k));
+  const node = GN[idx];
+  const wPct = Math.round(node.w);
+  if (idx === 0) {
+    graphReadout.textContent = `Start · ${wPct}% White`;
+    return;
+  }
+  const mv = GN[idx - 1];
+  graphReadout.textContent = `${moveNum(mv.n, mv.color)} ${mv.san} · ${wPct}% White`;
+}
+
 graph.addEventListener("click", (e) => {
   stopAuto();
   const r = graph.getBoundingClientRect();
   go(Math.round(((e.clientX - r.left) / r.width) * W), { sound: true });
 });
+graph.addEventListener("mousemove", (e) => {
+  const r = graph.getBoundingClientRect();
+  updateGraphReadout(Math.round(((e.clientX - r.left) / r.width) * W));
+});
+graph.addEventListener("mouseleave", () => updateGraphReadout(vbase === null ? i : vbase));
 
 // ---------- persistent board squares + animated pieces ----------
 const sqElems = new Map();
@@ -332,9 +372,9 @@ function sqXY(sq) {
 }
 function arrow(uci, color) {
   const [x1, y1] = sqXY(uci.slice(0, 2)), [x2, y2] = sqXY(uci.slice(2, 4));
-  const len = Math.hypot(x2 - x1, y2 - y1), k = (len - 0.34) / len, id = "m" + color.slice(1);
-  return `<marker id="${id}" viewBox="0 0 10 10" refX="2.5" refY="5" markerWidth="2.4" markerHeight="2.4" orient="auto"><path d="M0 0L10 5L0 10z" fill="${color}"/></marker>
-    <line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * k}" y2="${y1 + (y2 - y1) * k}" stroke="${color}" stroke-width=".18" stroke-linecap="round" opacity=".9" marker-end="url(#${id})"/>`;
+  const len = Math.hypot(x2 - x1, y2 - y1), k = (len - 0.34) / len, mid = "m" + color.slice(1);
+  return `<marker id="${mid}" viewBox="0 0 10 10" refX="2.5" refY="5" markerWidth="2.4" markerHeight="2.4" orient="auto"><path d="M0 0L10 5L0 10z" fill="${color}"/></marker>
+    <line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * k}" y2="${y1 + (y2 - y1) * k}" stroke="${color}" stroke-width=".18" stroke-linecap="round" opacity=".92" marker-end="url(#${mid})"/>`;
 }
 function squareAt(x, y) {
   const r = $("board").getBoundingClientRect();
@@ -356,7 +396,6 @@ function castlingRookMove(uci, reverse) {
 
 function getTransitionMove() {
   if (prevView.flipped !== flipped) return null;
-  // Same branch, 1 ply step
   if (vbase === null && prevView.vbase === null) {
     if (i === prevView.i + 1 && i > 0) {
       const uci = GN[i - 1].uci;
@@ -443,7 +482,7 @@ function renderBoard(animate = true) {
 
   $("squares").setAttribute("aria-label", `Board, ${c.turn() === "w" ? "White" : "Black"} to move`);
   const showBest = last && last.best && last.best !== last.uci && last.cls && !["best", "book", "forced", "brilliant", "great"].includes(last.cls);
-  $("arrows").innerHTML = showBest ? arrow(last.best, GREEN) : "";
+  $("arrows").innerHTML = showBest ? arrow(last.best, ACCENT) : "";
 }
 
 function renderEval() {
@@ -459,7 +498,7 @@ function renderEval() {
     : (Math.abs(ev.cp ?? 0) / 100).toFixed(1);
   const whiteAhead = ev.w >= 50;
   lbl.className = "lbl num " + (whiteAhead !== flipped ? "low" : "high");
-  lbl.style.color = whiteAhead ? "#1d1b18" : "#f3f2ef";
+  lbl.style.color = whiteAhead ? "#16181c" : "#f4f4f5";
   bar.setAttribute("aria-label", ev.mate ? `Mate in ${Math.abs(ev.mate)} for ${ev.mate > 0 ? "White" : "Black"}`
     : `Evaluation ${(ev.cp ?? 0) >= 0 ? "+" : ""}${((ev.cp ?? 0) / 100).toFixed(1)}`);
 }
@@ -483,20 +522,22 @@ function playerBar(side, capData) {
 }
 
 const headline = (cls, num, san, extra = "") =>
-  `<div class="headline t-${cls}">${badge(cls)}<span>${num} ${esc(san)} ${CLASS[cls].phrase}${extra}</span></div>`;
+  `<div class="headline t-${cls}"><span>${num} ${esc(san)} ${CLASS[cls].phrase}${extra}</span></div>`;
 
 function renderCoach() {
-  const coach = $("coach"), actions = $("actions");
-  let html = "", acts = "";
+  const coach = $("coach"), actions = $("actions"), pillSlot = $("cls-pill-slot");
+  let html = "", acts = "", pill = "";
   if (vbase === null) {
     if (i === 0) {
+      pill = `<span class="cls-pill">Start</span>`;
       html = `<div class="headline">Starting position</div><p>Step forward with <kbd>→</kbd> or press <kbd>Space</kbd> to play through the game.</p>`;
     } else {
       const m = GN[i - 1];
+      pill = classPill(m.cls);
       const body = m.cls === "book" ? m.text.replace(/^.*? in the /, "")
         : m.text.startsWith(m.san + " ") ? m.text.replace(/^.*?[.!](\s|$)/, "") : m.text;
       html = headline(m.cls, moveNum(m.n, m.color), m.san) + (body ? `<p>${esc(body)}</p>` : "");
-      if (i === N) html += `<p class="muted game-over-line">Game over · ${esc(g.result)}</p>`;
+      if (i === N) html += `<p class="game-over-line">Game over · ${esc(g.result)}</p>`;
       if (m.best && m.best !== m.uci && !["best", "book", "forced", "brilliant", "great"].includes(m.cls)) {
         acts = `<button class="btn primary" type="button" data-act="best">Show best move</button><button class="btn" type="button" data-act="retry">Retry move</button>`;
       }
@@ -504,13 +545,16 @@ function renderCoach() {
   } else {
     const path = vars.slice(0, vi).map((v, k) => (k === 0 || v.color === "white" ? moveNum(v.n, v.color) + " " : "") + v.san).join(" ");
     if (vi === 0) {
+      pill = `<span class="cls-pill">${retry ? "Retry" : "Variation"}</span>`;
       html = retry ? `<div class="headline">Retry: find a better move than ${esc(retry.san)}</div><p>Play a move on the board.</p>`
                    : `<div class="headline">Exploring variation</div><p>Move a piece on the board to analyze.</p>`;
     } else {
       const v = vars[vi - 1];
       if (!v.cls) {
+        pill = `<span class="cls-pill">Analyzing</span>`;
         html = `<div class="headline"><span class="spinner" aria-hidden="true"></span><span>${moveNum(v.n, v.color)} ${esc(v.san)}: analyzing…</span></div>`;
       } else {
+        pill = classPill(v.cls);
         const pe = parentEval(vi - 1);
         const bestSan = pe && pe.best ? sanLine(vi > 1 ? vars[vi - 2].fen : GN[vbase].fen, [pe.best])[0] : null;
         const good = ["brilliant", "great", "best", "excellent", "forced"].includes(v.cls);
@@ -524,6 +568,7 @@ function renderCoach() {
     acts += `<button class="btn${acts ? "" : " primary"}" type="button" data-act="back">Back to game</button>`;
   }
   if (engine.failed && vbase !== null) html += `<p class="muted">The in-browser engine couldn't start, so moves you try can't be rated.</p>`;
+  pillSlot.innerHTML = pill;
   coach.innerHTML = html;
   actions.innerHTML = acts;
 
@@ -560,6 +605,7 @@ function render(opts = {}) {
   }
   $("cursor").setAttribute("x1", at);
   $("cursor").setAttribute("x2", at);
+  updateGraphReadout(at);
   if (!onMain && vi > 0 && !vars[vi - 1].cls && !vars[vi - 1].pending) rate(vars[vi - 1]);
   prevView = { vbase, i, vi, flipped };
 }
@@ -590,7 +636,6 @@ function setAutoSpeed(nextSpeed) {
 }
 function cycleAutoSpeed() {
   const idx = AUTO_SPEEDS.indexOf(autoSpeed);
-  // Step forward from 1x -> 1.5x -> 2x -> 3x -> 0.5x -> 1x
   setAutoSpeed(AUTO_SPEEDS[(idx + 1) % AUTO_SPEEDS.length]);
 }
 syncSpeedBtn();
